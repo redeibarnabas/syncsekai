@@ -297,6 +297,7 @@ model ScrobbleHistory {
   malStatus       SyncStatus @default(PENDING)
   kitsuStatus     SyncStatus @default(PENDING)
   source          String?
+  event           String?
   serverName      String?
   libraryName     String?
   errorMessage    String?

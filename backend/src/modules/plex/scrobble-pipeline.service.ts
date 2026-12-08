@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleInit, BeforeApplicationShutdown } from '@nestjs/common';
+import {
+  BeforeApplicationShutdown,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AnilistService } from '../anilist/anilist.service';
@@ -7,11 +12,20 @@ import { KitsuService } from '../kitsu/kitsu.service';
 import { CoversService } from '../covers/covers.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CommunityMappingService } from '../mappings/community-mapping.service';
-import { SyncStatus, Prisma, MappingSource, AnimeProvider } from '@prisma/client';
+import {
+  AnimeProvider,
+  MappingSource,
+  Prisma,
+  SyncStatus,
+} from '@prisma/client';
 import axios from 'axios';
 import { recordActivity } from '../../common/logging/activity-log';
 import { withTrackerPriority } from '../../common/http/tracker-gate';
-import { episodeRangeOrder, episodeRangeWhere, trackerEpisode } from '../mappings/episode-range';
+import {
+  episodeRangeOrder,
+  episodeRangeWhere,
+  trackerEpisode,
+} from '../mappings/episode-range';
 
 // Common intermediate shape across sources (Plex, Jellyfin, whatever comes next).
 // Each source knows how to translate ITS payload into this; from here on nothing
@@ -40,7 +54,8 @@ export interface NormalizedScrobbleEvent {
  * sweep for interrupted syncs tell a live sync from one a restart cut short by it.
  */
 export const syncingRows = new Set<string>();
-export const INTERRUPTED_SYNC = 'Interrupted by a server restart before the tracker answered.';
+export const INTERRUPTED_SYNC =
+  'Interrupted by a server restart before the tracker answered.';
 
 class AsyncKeyedLock {
   private activeLocks = new Map<string, Promise<any>>();
@@ -71,7 +86,9 @@ class AsyncKeyedLock {
  * resolves the title and propagates progress to the connected trackers.
  */
 @Injectable()
-export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationShutdown {
+export class ScrobblePipelineService
+  implements OnModuleInit, BeforeApplicationShutdown
+{
   private readonly logger = new Logger(ScrobblePipelineService.name);
 
   private readonly scrobbleLock = new AsyncKeyedLock();
@@ -96,7 +113,9 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
    * Plex, Jellyfin and Emby inject this service. Candidate for its own
    * `scrobble` module.
    */
-  processScrobbleEvent(...args: Parameters<ScrobblePipelineService['handleScrobbleEvent']>) {
+  processScrobbleEvent(
+    ...args: Parameters<ScrobblePipelineService['handleScrobbleEvent']>
+  ) {
     // Every tracker request of a scrobble goes first in the queue (common/http/tracker-gate.ts).
     return withTrackerPriority('sync', () => this.handleScrobbleEvent(...args));
   }
@@ -108,8 +127,10 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
    */
   async beforeApplicationShutdown() {
     const deadline = Date.now() + 8_000;
-    while (syncingRows.size > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200));
-    if (syncingRows.size > 0) await this.markInterrupted({ id: { in: [...syncingRows] } });
+    while (syncingRows.size > 0 && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 200));
+    if (syncingRows.size > 0)
+      await this.markInterrupted({ id: { in: [...syncingRows] } });
   }
 
   onModuleInit() {
@@ -135,18 +156,34 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
     const errorMessage = INTERRUPTED_SYNC;
     try {
       const closed = await this.prisma.$transaction([
-        this.prisma.scrobbleHistory.updateMany({ where: { ...rows, anilistStatus: SyncStatus.SYNCING }, data: { anilistStatus: SyncStatus.FAILED, errorMessage } }),
-        this.prisma.scrobbleHistory.updateMany({ where: { ...rows, malStatus: SyncStatus.SYNCING }, data: { malStatus: SyncStatus.FAILED, errorMessage } }),
-        this.prisma.scrobbleHistory.updateMany({ where: { ...rows, kitsuStatus: SyncStatus.SYNCING }, data: { kitsuStatus: SyncStatus.FAILED, errorMessage } }),
+        this.prisma.scrobbleHistory.updateMany({
+          where: { ...rows, anilistStatus: SyncStatus.SYNCING },
+          data: { anilistStatus: SyncStatus.FAILED, errorMessage },
+        }),
+        this.prisma.scrobbleHistory.updateMany({
+          where: { ...rows, malStatus: SyncStatus.SYNCING },
+          data: { malStatus: SyncStatus.FAILED, errorMessage },
+        }),
+        this.prisma.scrobbleHistory.updateMany({
+          where: { ...rows, kitsuStatus: SyncStatus.SYNCING },
+          data: { kitsuStatus: SyncStatus.FAILED, errorMessage },
+        }),
       ]);
       const count = closed.reduce((n, r) => n + r.count, 0);
-      if (count > 0) this.logger.warn(`${count} tracker sync(s) cut short by a restart marked as failed.`);
+      if (count > 0)
+        this.logger.warn(
+          `${count} tracker sync(s) cut short by a restart marked as failed.`,
+        );
     } catch (e: any) {
       this.logger.warn(`Could not close interrupted syncs: ${e.message}`);
     }
   }
 
-  private async handleScrobbleEvent(webhookOwner: any, evt: NormalizedScrobbleEvent, clientIp = '127.0.0.1') {
+  private async handleScrobbleEvent(
+    webhookOwner: any,
+    evt: NormalizedScrobbleEvent,
+    clientIp = '127.0.0.1',
+  ) {
     const source = evt.source;
     const showTitle = evt.showTitle;
     const librarySectionTitle = evt.librarySectionTitle;
@@ -154,10 +191,15 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
     const seasonNumber = evt.seasonNumber;
     const viewOffset = evt.viewOffsetMs;
     const duration = evt.durationMs;
-    const viewPercentage = Math.min(100, Math.round((viewOffset / duration) * 100)) || 0;
+    const viewPercentage =
+      Math.min(100, Math.round((viewOffset / duration) * 100)) || 0;
     const rating = evt.rating;
     const accountTitle = evt.accountUsername;
-    const ownerConnectionUsername = (this.getConnectionUsername(webhookOwner, source) || webhookOwner.username || '').trim();
+    const ownerConnectionUsername = (
+      this.getConnectionUsername(webhookOwner, source) ||
+      webhookOwner.username ||
+      ''
+    ).trim();
 
     let user = webhookOwner;
     let isSharedUser = false;
@@ -165,9 +207,17 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
     // If the play comes from a shared user of the source server
     // (Plex: a Plex.tv account other than the webhook owner; Jellyfin: a local
     // server user other than the one linked to this account):
-    if (accountTitle && ownerConnectionUsername && accountTitle.toLowerCase() !== ownerConnectionUsername.toLowerCase()) {
+    if (
+      accountTitle &&
+      ownerConnectionUsername &&
+      accountTitle.toLowerCase() !== ownerConnectionUsername.toLowerCase()
+    ) {
       isSharedUser = true;
-      const matchedUser = await this.findUserByConnectionUsername(source, accountTitle, webhookOwner);
+      const matchedUser = await this.findUserByConnectionUsername(
+        source,
+        accountTitle,
+        webhookOwner,
+      );
 
       if (matchedUser) {
         user = matchedUser;
@@ -200,7 +250,9 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
     }
 
     if (!user.isActive || user.settings?.isSuspended) {
-      this.logger.warn(`Webhook rejected: user "${user.username}" is inactive or suspended.`);
+      this.logger.warn(
+        `Webhook rejected: user "${user.username}" is inactive or suspended.`,
+      );
       await recordActivity({
         data: {
           level: 'WARN',
@@ -213,7 +265,9 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
     }
 
     if (user.settings && !user.settings.canScrobble && user.role !== 'ADMIN') {
-      this.logger.warn(`Webhook rejected: user "${user.username}" has no automatic scrobble permission.`);
+      this.logger.warn(
+        `Webhook rejected: user "${user.username}" has no automatic scrobble permission.`,
+      );
       await recordActivity({
         data: {
           level: 'WARN',
@@ -230,23 +284,25 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
     const currentSeconds = Math.floor((viewOffset % 60000) / 1000);
     const totalMinutes = Math.floor(duration / 60000);
     const totalSeconds = Math.floor((duration % 60000) / 1000);
-    const timeFormatted = duration > 0
-      ? `${currentMinutes}:${currentSeconds < 10 ? '0' : ''}${currentSeconds} / ${totalMinutes}:${totalSeconds < 10 ? '0' : ''}${totalSeconds}`
-      : `${viewPercentage}%`;
+    const timeFormatted =
+      duration > 0
+        ? `${currentMinutes}:${currentSeconds < 10 ? '0' : ''}${currentSeconds} / ${totalMinutes}:${totalSeconds < 10 ? '0' : ''}${totalSeconds}`
+        : `${viewPercentage}%`;
     const eventLabel =
       event === 'media.play'
         ? '▶ Playing'
         : event === 'media.pause'
-        ? '⏸ Paused'
-        : event === 'media.resume'
-        ? '▶ Resumed'
-        : event === 'media.stop'
-        ? '⏹ Stopped'
-        : event === 'media.scrobble'
-        ? '✔ Scrobble'
-        : event;
+          ? '⏸ Paused'
+          : event === 'media.resume'
+            ? '▶ Resumed'
+            : event === 'media.stop'
+              ? '⏹ Stopped'
+              : event === 'media.scrobble'
+                ? '✔ Scrobble'
+                : event;
 
-    const originLabel = source === 'JELLYFIN' ? 'Jellyfin' : source === 'EMBY' ? 'Emby' : 'Plex';
+    const originLabel =
+      source === 'JELLYFIN' ? 'Jellyfin' : source === 'EMBY' ? 'Emby' : 'Plex';
     const userDisplayLabel = isSharedUser
       ? `@${user.username} (${originLabel}: @${accountTitle})`
       : `@${user.username}`;
@@ -280,16 +336,25 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
     // If the play comes from a shared server (e.g. the admin's server), combine the host's monitored
     // libraries with the user's so a scrobble is never lost when watching in shared libraries.
     const userMonitored = this.getConnectionMonitoredLibraries(user, source);
-    const serverMonitored = this.getConnectionMonitoredLibraries(webhookOwner, source);
+    const serverMonitored = this.getConnectionMonitoredLibraries(
+      webhookOwner,
+      source,
+    );
     const combinedMonitored = isSharedUser
       ? Array.from(new Set([...userMonitored, ...serverMonitored]))
-      : (userMonitored.length > 0 ? userMonitored : serverMonitored);
+      : userMonitored.length > 0
+        ? userMonitored
+        : serverMonitored;
 
     if (combinedMonitored.length > 0 && librarySectionTitle) {
-      const isMonitored = combinedMonitored.some((m) => m.toLowerCase() === librarySectionTitle.toLowerCase());
+      const isMonitored = combinedMonitored.some(
+        (m) => m.toLowerCase() === librarySectionTitle.toLowerCase(),
+      );
 
       if (!isMonitored) {
-        this.logger.debug(`${originLabel} event ignored: library "${librarySectionTitle}" is not monitored.`);
+        this.logger.debug(
+          `${originLabel} event ignored: library "${librarySectionTitle}" is not monitored.`,
+        );
         await recordActivity({
           data: {
             level: 'WARN',
@@ -308,7 +373,11 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
       (event === 'media.pause' && viewPercentage >= threshold);
 
     if (!isScrobbleEvent && event !== 'media.rate') {
-      return { received: true, processed: false, reason: `EVENT_${event}_PROGRESS_${viewPercentage}_THRESHOLD_${threshold}` };
+      return {
+        received: true,
+        processed: false,
+        reason: `EVENT_${event}_PROGRESS_${viewPercentage}_THRESHOLD_${threshold}`,
+      };
     }
 
     const isBlacklisted = user.blacklist.some((b) =>
@@ -323,6 +392,186 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
     }
 
     const lockKey = `${user.id}:${(showTitle || '').trim().toLowerCase()}:${seasonNumber || 1}:${episodeNumber}`;
+    if (event === 'media.rate') {
+      if (
+        !user.settings?.syncRatings ||
+        rating == null ||
+        !Number.isFinite(Number(rating))
+      ) {
+        return {
+          received: true,
+          processed: false,
+          reason: 'RATING_SYNC_DISABLED_OR_INVALID',
+        };
+      }
+
+      const latestPlayback = await this.prisma.scrobbleHistory.findFirst({
+        where: {
+          userId: user.id,
+          showTitle: { equals: showTitle, mode: 'insensitive' },
+          seasonNumber: seasonNumber || 1,
+          OR: [{ event: null }, { event: { not: 'media.rate' } }],
+        },
+        orderBy: [{ viewedAt: 'desc' }, { createdAt: 'desc' }],
+      });
+
+      if (!latestPlayback) {
+        return {
+          received: true,
+          processed: false,
+          reason: 'NO_PLAYBACK_FOR_SEASON',
+        };
+      }
+
+      return this.scrobbleLock.acquire(
+        `${user.id}:${showTitle.trim().toLowerCase()}:${seasonNumber || 1}`,
+        async () => {
+          // The rating belongs to the last played episode, not the episode
+          // number supplied in the media.rate webhook.
+          const ratingEpisode = latestPlayback.episodeNumber;
+
+          const ratingMapping = await this.prisma.titleMapping.findFirst({
+            where: {
+              userId: user.id,
+              plexTitle: { equals: showTitle, mode: 'insensitive' },
+              plexSeason: seasonNumber || 1,
+              ...episodeRangeWhere(ratingEpisode),
+            },
+            orderBy: episodeRangeOrder,
+          });
+
+          if (!ratingMapping || !ratingMapping.isApproved) {
+            return {
+              received: true,
+              processed: false,
+              reason: 'NO_APPROVED_MAPPING_FOR_LAST_PLAYBACK',
+            };
+          }
+
+          const ratingTrackerEp = trackerEpisode(ratingEpisode, ratingMapping);
+          const ratingValue = Number(rating);
+
+          let anilistStatus: SyncStatus = SyncStatus.SKIPPED;
+          let malStatus: SyncStatus = SyncStatus.SKIPPED;
+          let kitsuStatus: SyncStatus = SyncStatus.SKIPPED;
+          let errorMessage: string | null = null;
+
+          const preferredTracker = user.settings?.preferredTracker || 'BOTH';
+          const canSyncAnilist =
+            (user.settings?.canSyncAnilist ?? true) &&
+            (preferredTracker === 'BOTH' || preferredTracker === 'ANILIST');
+          const canSyncMal =
+            (user.settings?.canSyncMal ?? true) &&
+            (preferredTracker === 'BOTH' || preferredTracker === 'MAL');
+          const canSyncKitsu =
+            (user.settings?.canSyncKitsu ?? true) &&
+            (preferredTracker === 'BOTH' || preferredTracker === 'KITSU');
+
+          const linked = new Set(
+            (
+              await this.prisma.animeConnection.findMany({
+                where: { userId: user.id, isConnected: true },
+                select: { provider: true },
+              })
+            ).map((connection) => connection.provider),
+          );
+
+          // Store a separate rating event. It must never be mistaken for playback.
+          const ratingHistory = await this.prisma.scrobbleHistory.create({
+            data: {
+              userId: user.id,
+              showTitle,
+              episodeNumber: ratingEpisode,
+              seasonNumber: seasonNumber || 1,
+              source,
+              event: 'media.rate',
+              serverName: evt.serverTitle || null,
+              libraryName: librarySectionTitle || null,
+              viewedAt: new Date(),
+              viewPercentage: latestPlayback.viewPercentage,
+              rating: ratingValue,
+              payloadSnapshot: evt.rawPayload as any,
+              anilistStatus: SyncStatus.SKIPPED,
+              malStatus: SyncStatus.SKIPPED,
+              kitsuStatus: SyncStatus.SKIPPED,
+            },
+          });
+
+          try {
+            if (
+              canSyncAnilist &&
+              linked.has(AnimeProvider.ANILIST) &&
+              ratingMapping.anilistMediaId
+            ) {
+              const result = await this.anilistService.updateProgress(
+                user.id,
+                ratingMapping.anilistMediaId,
+                undefined,
+                undefined,
+                ratingValue,
+              );
+              anilistStatus = result.success
+                ? SyncStatus.SUCCESS
+                : SyncStatus.FAILED;
+              if (!result.success)
+                errorMessage ??= `AniList rating failed: ${result.error || result.reason}`;
+            }
+
+            if (canSyncMal && linked.has(AnimeProvider.MAL)) {
+              const malId =
+                ratingMapping.malMediaId || ratingMapping.anilistMediaId;
+              let effectiveMalId = ratingMapping.malMediaId;
+
+              if (!effectiveMalId && ratingMapping.anilistMediaId) {
+                const response = await axios.post(
+                  'https://graphql.anilist.co',
+                  {
+                    query: `query ($id: Int) { Media(id: $id, type: ANIME) { idMal } }`,
+                    variables: { id: ratingMapping.anilistMediaId },
+                  },
+                  {
+                    headers: { 'Content-Type': 'application/json' },
+                    timeout: 5000,
+                  },
+                );
+                effectiveMalId = response.data?.data?.Media?.idMal;
+              }
+
+              if (effectiveMalId) {
+                const result = await this.malService.updateProgress(
+                  user.id,
+                  effectiveMalId,
+                  undefined,
+                  undefined,
+                  ratingValue,
+                  'scrobble',
+                );
+                malStatus = result.success
+                  ? SyncStatus.SUCCESS
+                  : SyncStatus.FAILED;
+                if (!result.success)
+                  errorMessage ??= `MAL rating failed: ${result.error || result.reason}`;
+              }
+            }
+
+            // Kitsu is deliberately not called here until its updateProgress
+            // implementation is verified to support a score-only request.
+          } catch (error: any) {
+            errorMessage = error.message || 'Rating sync failed.';
+          }
+
+          return this.prisma.scrobbleHistory.update({
+            where: { id: ratingHistory.id },
+            data: {
+              anilistStatus,
+              malStatus,
+              kitsuStatus,
+              errorMessage,
+            },
+          });
+        },
+      );
+    }
     return this.scrobbleLock.acquire(lockKey, async () => {
       // 0. Deduplication: skip duplicate scrobbles if an identical recent entry already exists (last 2 hours)
       const recentDuplicate = await this.prisma.scrobbleHistory.findFirst({
@@ -344,12 +593,19 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
         recentDuplicate &&
         !syncingRows.has(recentDuplicate.id) &&
         (recentDuplicate.errorMessage === INTERRUPTED_SYNC ||
-          [recentDuplicate.anilistStatus, recentDuplicate.malStatus, recentDuplicate.kitsuStatus].includes(SyncStatus.SYNCING))
+          [
+            recentDuplicate.anilistStatus,
+            recentDuplicate.malStatus,
+            recentDuplicate.kitsuStatus,
+          ].includes(SyncStatus.SYNCING))
           ? recentDuplicate
           : null;
 
       if (recentDuplicate && !interrupted) {
-        const consolidatedPercentage = Math.max(recentDuplicate.viewPercentage, Math.max(viewPercentage, threshold));
+        const consolidatedPercentage = Math.max(
+          recentDuplicate.viewPercentage,
+          Math.max(viewPercentage, threshold),
+        );
         const updatedEntry = await this.prisma.scrobbleHistory.update({
           where: { id: recentDuplicate.id },
           data: {
@@ -371,20 +627,37 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
       }
 
       // 1. Title mapping (TitleMapping) by title, specific season and the range holding this episode
-      const sameSeason = { plexTitle: { equals: showTitle, mode: 'insensitive' as const }, plexSeason: seasonNumber || 1 };
+      const sameSeason = {
+        plexTitle: { equals: showTitle, mode: 'insensitive' as const },
+        plexSeason: seasonNumber || 1,
+      };
       let mapping = await this.prisma.titleMapping.findFirst({
-        where: { userId: user.id, ...sameSeason, ...episodeRangeWhere(episodeNumber) },
+        where: {
+          userId: user.id,
+          ...sameSeason,
+          ...episodeRangeWhere(episodeNumber),
+        },
         orderBy: episodeRangeOrder,
       });
       // The user split this season into ranges and none holds this episode: guessing would send it
       // to the wrong anime, so it is recorded unsynced until a range covers it.
       const outOfRange =
-        !mapping && Boolean(await this.prisma.titleMapping.findFirst({ where: { userId: user.id, ...sameSeason }, select: { id: true } }));
+        !mapping &&
+        Boolean(
+          await this.prisma.titleMapping.findFirst({
+            where: { userId: user.id, ...sameSeason },
+            select: { id: true },
+          }),
+        );
 
       if (!mapping && !outOfRange) {
         // Look for an official global mapping created by administrators
         mapping = await this.prisma.titleMapping.findFirst({
-          where: { isGlobal: true, ...sameSeason, ...episodeRangeWhere(episodeNumber) },
+          where: {
+            isGlobal: true,
+            ...sameSeason,
+            ...episodeRangeWhere(episodeNumber),
+          },
           orderBy: episodeRangeOrder,
         });
         if (mapping) {
@@ -396,7 +669,10 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
 
       if (!mapping && !outOfRange) {
         // Community consensus: several users corrected this title to the same anime
-        const consensus = await this.communityMappingService.findConsensus(showTitle, seasonNumber || 1);
+        const consensus = await this.communityMappingService.findConsensus(
+          showTitle,
+          seasonNumber || 1,
+        );
         if (consensus) {
           mapping = await this.prisma.titleMapping.create({
             data: {
@@ -429,17 +705,24 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
 
       if (!mapping && !outOfRange) {
         try {
-          const searchResults = await this.anilistService.searchAnime(showTitle, seasonNumber || 1);
+          const searchResults = await this.anilistService.searchAnime(
+            showTitle,
+            seasonNumber || 1,
+          );
           if (searchResults && searchResults.length > 0) {
             const match = searchResults[0];
 
             // Check whether the anime found matches a blocked genre
             if (blockedGenres.length > 0 && Array.isArray(match.genres)) {
               const matchedBlockedGenre = match.genres.find((g: string) =>
-                blockedGenres.some((bg) => bg.toLowerCase() === g.toLowerCase()),
+                blockedGenres.some(
+                  (bg) => bg.toLowerCase() === g.toLowerCase(),
+                ),
               );
               if (matchedBlockedGenre) {
-                this.logger.warn(`Scrobble discarded for an excluded genre ("${matchedBlockedGenre}") on "${showTitle}"`);
+                this.logger.warn(
+                  `Scrobble discarded for an excluded genre ("${matchedBlockedGenre}") on "${showTitle}"`,
+                );
                 return {
                   processed: false,
                   status: 'IGNORED_BLACKLIST_GENRE',
@@ -449,7 +732,10 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
             }
 
             anilistMediaId = match.id;
-            anilistTitle = match.title?.romaji || match.title?.english || match.title?.native;
+            anilistTitle =
+              match.title?.romaji ||
+              match.title?.english ||
+              match.title?.native;
             malMediaId = match.idMal || null;
 
             mapping = await this.prisma.titleMapping.create({
@@ -466,10 +752,14 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
                 isManual: false,
               },
             });
-            this.logger.log(`Auto-mapping created: "${showTitle}" (season ${seasonNumber || 1}) -> AniList media ID ${anilistMediaId} ("${anilistTitle}")`);
+            this.logger.log(
+              `Auto-mapping created: "${showTitle}" (season ${seasonNumber || 1}) -> AniList media ID ${anilistMediaId} ("${anilistTitle}")`,
+            );
           }
         } catch (err: any) {
-          this.logger.warn(`Could not resolve an auto-mapping for "${showTitle}" (season ${seasonNumber || 1}): ${err.message}`);
+          this.logger.warn(
+            `Could not resolve an auto-mapping for "${showTitle}" (season ${seasonNumber || 1}): ${err.message}`,
+          );
         }
       }
 
@@ -485,40 +775,57 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
       let syncErrorMessage: string | null = outOfRange
         ? 'Episode outside the linked episode ranges of this season.'
         : isMappingPendingApproval
-        ? 'Mapping pending the user\'s approval.'
-        : null;
+          ? "Mapping pending the user's approval."
+          : null;
 
       const preferredTracker = user.settings?.preferredTracker || 'BOTH';
 
-      const canSyncAnilist = !holdSync &&
-                             (user.settings?.canSyncAnilist ?? true) &&
-                             (user.settings?.canScrobble ?? true) &&
-                             (preferredTracker === 'BOTH' || preferredTracker === 'ANILIST');
-      const canSyncMal = !holdSync &&
-                         (user.settings?.canSyncMal ?? true) &&
-                         (user.settings?.canScrobble ?? true) &&
-                         (preferredTracker === 'BOTH' || preferredTracker === 'MAL');
-      const canSyncKitsu = !holdSync &&
-                           (user.settings?.canSyncKitsu ?? true) &&
-                           (user.settings?.canScrobble ?? true) &&
-                           (preferredTracker === 'BOTH' || preferredTracker === 'KITSU');
+      const canSyncAnilist =
+        !holdSync &&
+        (user.settings?.canSyncAnilist ?? true) &&
+        (user.settings?.canScrobble ?? true) &&
+        (preferredTracker === 'BOTH' || preferredTracker === 'ANILIST');
+      const canSyncMal =
+        !holdSync &&
+        (user.settings?.canSyncMal ?? true) &&
+        (user.settings?.canScrobble ?? true) &&
+        (preferredTracker === 'BOTH' || preferredTracker === 'MAL');
+      const canSyncKitsu =
+        !holdSync &&
+        (user.settings?.canSyncKitsu ?? true) &&
+        (user.settings?.canScrobble ?? true) &&
+        (preferredTracker === 'BOTH' || preferredTracker === 'KITSU');
 
       // 1.9 Recorded now, as "syncing" on each linked tracker it will be sent to, so it shows in
       // the history while it waits its turn in the trackers' queue (tracker-gate.ts). Each one
       // turns SUCCESS only once that tracker has confirmed it (step 4); a tracker that is not
       // linked is SKIPPED, never "failed".
       const linked = new Set(
-        (await this.prisma.animeConnection.findMany({
-          where: { userId: user.id, isConnected: true },
-          select: { provider: true },
-        })).map((c) => c.provider),
+        (
+          await this.prisma.animeConnection.findMany({
+            where: { userId: user.id, isConnected: true },
+            select: { provider: true },
+          })
+        ).map((c) => c.provider),
       );
-      const willSyncAnilist = canSyncAnilist && Boolean(anilistMediaId) && linked.has(AnimeProvider.ANILIST);
-      const willSyncMal = canSyncMal && Boolean(malMediaId || anilistMediaId) && linked.has(AnimeProvider.MAL);
+      const willSyncAnilist =
+        canSyncAnilist &&
+        Boolean(anilistMediaId) &&
+        linked.has(AnimeProvider.ANILIST);
+      const willSyncMal =
+        canSyncMal &&
+        Boolean(malMediaId || anilistMediaId) &&
+        linked.has(AnimeProvider.MAL);
       const willSyncKitsu = canSyncKitsu && linked.has(AnimeProvider.KITSU);
-      const planned = (will: boolean) => (will ? SyncStatus.SYNCING : SyncStatus.SKIPPED);
+      const planned = (will: boolean) =>
+        will ? SyncStatus.SYNCING : SyncStatus.SKIPPED;
       const plan = {
-        viewPercentage: Math.max(interrupted?.viewPercentage ?? 0, viewPercentage, threshold),
+        event: evt.event,
+        viewPercentage: Math.max(
+          interrupted?.viewPercentage ?? 0,
+          viewPercentage,
+          threshold,
+        ),
         rating: rating ? Number(rating) : null,
         anilistStatus: planned(willSyncAnilist),
         malStatus: planned(willSyncMal),
@@ -527,7 +834,10 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
         payloadSnapshot: evt.rawPayload as any,
       };
       let historyEntry = interrupted
-        ? await this.prisma.scrobbleHistory.update({ where: { id: interrupted.id }, data: plan })
+        ? await this.prisma.scrobbleHistory.update({
+            where: { id: interrupted.id },
+            data: plan,
+          })
         : await this.prisma.scrobbleHistory.create({
             data: {
               userId: user.id,
@@ -546,8 +856,15 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
       // 2. Real sync with AniList via GraphQL mutation (only if the mapping is approved)
       if (willSyncAnilist && anilistMediaId) {
         try {
-          const ratingVal = user.settings?.syncRatings ? (rating ? Number(rating) : undefined) : undefined;
-          const entry = await this.anilistService.getMediaListEntry(user.id, anilistMediaId);
+          const ratingVal = user.settings?.syncRatings
+            ? rating
+              ? Number(rating)
+              : undefined
+            : undefined;
+          const entry = await this.anilistService.getMediaListEntry(
+            user.id,
+            anilistMediaId,
+          );
 
           let anilistStatus = 'CURRENT';
           let anilistRepeat: number | undefined;
@@ -573,7 +890,9 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
 
           if (skipAnilist && ratingVal === undefined) {
             anilistSyncStatus = SyncStatus.SUCCESS;
-            this.logger.log(`AniList: loose Ep. ${episodeNumber} on completed show left untouched for @${user.username}: "${showTitle}"`);
+            this.logger.log(
+              `AniList: loose Ep. ${episodeNumber} on completed show left untouched for @${user.username}: "${showTitle}"`,
+            );
           } else {
             const anilistRes = await this.anilistService.updateProgress(
               user.id,
@@ -587,7 +906,9 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
 
             if (anilistRes.success) {
               anilistSyncStatus = SyncStatus.SUCCESS;
-              this.logger.log(`AniList synced for @${user.username}: "${showTitle}" Ep. ${episodeNumber}`);
+              this.logger.log(
+                `AniList synced for @${user.username}: "${showTitle}" Ep. ${episodeNumber}`,
+              );
             } else {
               anilistSyncStatus = SyncStatus.FAILED;
               syncErrorMessage = `AniList error: ${anilistRes.error || anilistRes.reason}`;
@@ -614,13 +935,17 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
           const resolvedMalId = alRes.data?.data?.Media?.idMal;
           if (resolvedMalId) {
             effectiveMalId = resolvedMalId;
-            await this.prisma.titleMapping.updateMany({
-              where: { anilistMediaId, malMediaId: null },
-              data: { malMediaId: resolvedMalId },
-            }).catch(() => {});
+            await this.prisma.titleMapping
+              .updateMany({
+                where: { anilistMediaId, malMediaId: null },
+                data: { malMediaId: resolvedMalId },
+              })
+              .catch(() => {});
           }
         } catch (e: any) {
-          this.logger.warn(`Could not resolve idMal from AniList for ID ${anilistMediaId}: ${e.message}`);
+          this.logger.warn(
+            `Could not resolve idMal from AniList for ID ${anilistMediaId}: ${e.message}`,
+          );
         }
       }
 
@@ -631,15 +956,22 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
             effectiveMalId,
             trackerEp,
             'watching',
-            user.settings?.syncRatings ? (rating ? Number(rating) : undefined) : undefined,
+            user.settings?.syncRatings
+              ? rating
+                ? Number(rating)
+                : undefined
+              : undefined,
             'scrobble',
           );
           if (malRes.success) {
             malSyncStatus = SyncStatus.SUCCESS;
-            this.logger.log(`MyAnimeList synced for @${user.username}: "${showTitle}" Ep. ${episodeNumber}`);
+            this.logger.log(
+              `MyAnimeList synced for @${user.username}: "${showTitle}" Ep. ${episodeNumber}`,
+            );
           } else if (malRes.reason !== 'MyAnimeList is not connected.') {
             malSyncStatus = SyncStatus.FAILED;
-            if (!syncErrorMessage) syncErrorMessage = `MAL error: ${malRes.error || malRes.reason}`;
+            if (!syncErrorMessage)
+              syncErrorMessage = `MAL error: ${malRes.error || malRes.reason}`;
           }
         } catch (err: any) {
           malSyncStatus = SyncStatus.FAILED;
@@ -653,26 +985,36 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
       if (willSyncKitsu && !kitsuMediaId) {
         try {
           // By the MAL/AniList id when there is one: the title alone finds the first season of a sequel.
-          const found = malMediaId || anilistMediaId
-            ? await this.kitsuService.findByExternalIds(malMediaId, anilistMediaId)
-            : (await this.kitsuService.searchAnime(showTitle, 1))?.[0];
+          const found =
+            malMediaId || anilistMediaId
+              ? await this.kitsuService.findByExternalIds(
+                  malMediaId,
+                  anilistMediaId,
+                )
+              : (await this.kitsuService.searchAnime(showTitle, 1))?.[0];
           if (found) {
             kitsuMediaId = found.kitsuId;
             if (mapping) {
-              await this.prisma.titleMapping.update({
-                where: { id: mapping.id },
-                data: { kitsuMediaId, kitsuTitle: found.title },
-              }).catch(() => {});
+              await this.prisma.titleMapping
+                .update({
+                  where: { id: mapping.id },
+                  data: { kitsuMediaId, kitsuTitle: found.title },
+                })
+                .catch(() => {});
             }
           }
         } catch (e: any) {
-          this.logger.warn(`Could not resolve the Kitsu ID for "${showTitle}": ${e.message}`);
+          this.logger.warn(
+            `Could not resolve the Kitsu ID for "${showTitle}": ${e.message}`,
+          );
         }
       }
 
       if (willSyncKitsu && kitsuMediaId) {
         try {
-          const ratingTwenty = rating ? Math.round(Number(rating) * 2) : undefined;
+          const ratingTwenty = rating
+            ? Math.round(Number(rating) * 2)
+            : undefined;
           const kitsuRes = await this.kitsuService.updateProgress(
             user.id,
             kitsuMediaId,
@@ -684,14 +1026,20 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
           );
           if (kitsuRes.success) {
             kitsuSyncStatus = SyncStatus.SUCCESS;
-            this.logger.log(`Kitsu synced for @${user.username}: "${showTitle}" Ep. ${episodeNumber}`);
-          } else if (kitsuRes.message !== 'Kitsu is not connected for this user.') {
+            this.logger.log(
+              `Kitsu synced for @${user.username}: "${showTitle}" Ep. ${episodeNumber}`,
+            );
+          } else if (
+            kitsuRes.message !== 'Kitsu is not connected for this user.'
+          ) {
             kitsuSyncStatus = SyncStatus.FAILED;
-            if (!syncErrorMessage) syncErrorMessage = `Kitsu error: ${kitsuRes.message}`;
+            if (!syncErrorMessage)
+              syncErrorMessage = `Kitsu error: ${kitsuRes.message}`;
           }
         } catch (err: any) {
           kitsuSyncStatus = SyncStatus.FAILED;
-          if (!syncErrorMessage) syncErrorMessage = `Kitsu error: ${err.message}`;
+          if (!syncErrorMessage)
+            syncErrorMessage = `Kitsu error: ${err.message}`;
         }
       }
 
@@ -709,7 +1057,9 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
         .finally(() => syncingRows.delete(historyEntry.id));
 
       // 4.5 Pre-cache the cover on disk right away so the history never shows it broken
-      this.coversService.getOrFetchCover(showTitle, anilistMediaId).catch(() => {});
+      this.coversService
+        .getOrFetchCover(showTitle, anilistMediaId)
+        .catch(() => {});
 
       if (isMappingPendingApproval) {
         await recordActivity({
@@ -727,14 +1077,18 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
           },
         });
 
-        this.notificationsService.notifyUnmappedAnime(user, {
-          showTitle,
-          seasonNumber,
-          episodeNumber,
-          viewPercentage,
-          frontendUrl: process.env.FRONTEND_URL,
-          source,
-        }).catch((e) => this.logger.warn(`Failed to send the notification: ${e.message}`));
+        this.notificationsService
+          .notifyUnmappedAnime(user, {
+            showTitle,
+            seasonNumber,
+            episodeNumber,
+            viewPercentage,
+            frontendUrl: process.env.FRONTEND_URL,
+            source,
+          })
+          .catch((e) =>
+            this.logger.warn(`Failed to send the notification: ${e.message}`),
+          );
 
         await this.touchLastSync(user.id, source);
 
@@ -747,16 +1101,23 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
       }
 
       // 4.6 If the anime was not synced (no tracker succeeded) or had no mapping, notify the user (in-app and Discord)
-      const isAnySynced = anilistSyncStatus === SyncStatus.SUCCESS || malSyncStatus === SyncStatus.SUCCESS || kitsuSyncStatus === SyncStatus.SUCCESS;
+      const isAnySynced =
+        anilistSyncStatus === SyncStatus.SUCCESS ||
+        malSyncStatus === SyncStatus.SUCCESS ||
+        kitsuSyncStatus === SyncStatus.SUCCESS;
       if (!mapping || !isAnySynced) {
-        this.notificationsService.notifyUnmappedAnime(user, {
-          showTitle,
-          seasonNumber,
-          episodeNumber,
-          viewPercentage,
-          frontendUrl: process.env.FRONTEND_URL,
-          source,
-        }).catch((e) => this.logger.warn(`Failed to send the notification: ${e.message}`));
+        this.notificationsService
+          .notifyUnmappedAnime(user, {
+            showTitle,
+            seasonNumber,
+            episodeNumber,
+            viewPercentage,
+            frontendUrl: process.env.FRONTEND_URL,
+            source,
+          })
+          .catch((e) =>
+            this.logger.warn(`Failed to send the notification: ${e.message}`),
+          );
       }
 
       // 5. Update the last sync of the source connection (if any)
@@ -795,14 +1156,20 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
    * that knows each source stores this in a different connection table.
    */
   private getConnectionUsername(user: any, source: ScrobbleSource): string {
-    if (source === 'JELLYFIN') return user?.jellyfinConnection?.jellyfinUsername || '';
+    if (source === 'JELLYFIN')
+      return user?.jellyfinConnection?.jellyfinUsername || '';
     if (source === 'EMBY') return user?.embyConnection?.embyUsername || '';
     return user?.plexConnection?.plexUsername || '';
   }
 
-  private getConnectionMonitoredLibraries(user: any, source: ScrobbleSource): string[] {
-    if (source === 'JELLYFIN') return user?.jellyfinConnection?.monitoredLibraries || [];
-    if (source === 'EMBY') return user?.embyConnection?.monitoredLibraries || [];
+  private getConnectionMonitoredLibraries(
+    user: any,
+    source: ScrobbleSource,
+  ): string[] {
+    if (source === 'JELLYFIN')
+      return user?.jellyfinConnection?.monitoredLibraries || [];
+    if (source === 'EMBY')
+      return user?.embyConnection?.monitoredLibraries || [];
     return user?.plexConnection?.monitoredLibraries || [];
   }
 
@@ -839,7 +1206,10 @@ export class ScrobblePipelineService implements OnModuleInit, BeforeApplicationS
     accountUsername: string,
     webhookOwner: any,
   ) {
-    const usernameFilter = { equals: accountUsername, mode: 'insensitive' as const };
+    const usernameFilter = {
+      equals: accountUsername,
+      mode: 'insensitive' as const,
+    };
     let connectionFilter: Prisma.UserWhereInput;
 
     if (source === 'JELLYFIN') {
