@@ -125,7 +125,7 @@ export class PlexWebhookService {
     return {
       source: 'PLEX',
       event: payload?.event || 'raw',
-      showTitle: metadata?.grandparentTitle || metadata?.title || 'Untitled',
+      showTitle: metadata?.grandparentTitle || metadata?.parentTitle || metadata?.title || 'Untitled',
       librarySectionTitle: metadata?.librarySectionTitle || '',
       episodeNumber: Number(metadata?.index || 1),
       seasonNumber: Number(metadata?.parentIndex || 1),
