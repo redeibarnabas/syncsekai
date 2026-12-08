@@ -27,9 +27,10 @@ export class PlexWebhookService {
 
     if (!user) throw new NotFoundException('User not found.');
 
-    let baseUrl = this.configService.get<string>('FRONTEND_URL') ||
-                  this.configService.get<string>('PUBLIC_URL') ||
-                  this.configService.get<string>('APP_URL');
+    let baseUrl =
+      this.configService.get<string>('FRONTEND_URL') ||
+      this.configService.get<string>('PUBLIC_URL') ||
+      this.configService.get<string>('APP_URL');
 
     if (!baseUrl) {
       const publicSetting = await this.prisma.systemSetting.findUnique({
@@ -49,7 +50,9 @@ export class PlexWebhookService {
     const port = this.configService.get<number>('PORT') || 4000;
     const lanWebhookUrl = `http://${localIp}:${port}/api/plex/webhook/${user.webhookToken}`;
     const localhostWebhookUrl = `http://localhost:${port}/api/plex/webhook/${user.webhookToken}`;
-    const publicWebhookUrl = baseUrl ? `${baseUrl}/api/plex/webhook/${user.webhookToken}` : null;
+    const publicWebhookUrl = baseUrl
+      ? `${baseUrl}/api/plex/webhook/${user.webhookToken}`
+      : null;
 
     return {
       webhookToken: user.webhookToken,
@@ -57,7 +60,8 @@ export class PlexWebhookService {
       publicWebhookUrl,
       lanWebhookUrl,
       localhostWebhookUrl,
-      instructions: 'Set up this webhook in Settings > Webhooks on your Plex Pass server.',
+      instructions:
+        'Set up this webhook in Settings > Webhooks on your Plex Pass server.',
     };
   }
 
@@ -76,7 +80,8 @@ export class PlexWebhookService {
 
     return {
       status: 'OK',
-      message: 'SyncSekai webhook listener is ACTIVE and RECEIVING traffic on the local network.',
+      message:
+        'SyncSekai webhook listener is ACTIVE and RECEIVING traffic on the local network.',
       clientIp,
       timestamp: new Date(),
     };
@@ -89,7 +94,11 @@ export class PlexWebhookService {
    * Everything else lives in processScrobbleEvent(), which does not know Plex
    * exists and which Jellyfin and Emby reuse as is.
    */
-  async handleWebhook(webhookToken: string, payload: any, clientIp = '127.0.0.1') {
+  async handleWebhook(
+    webhookToken: string,
+    payload: any,
+    clientIp = '127.0.0.1',
+  ) {
     const webhookOwner = await this.prisma.user.findUnique({
       where: { webhookToken },
       include: {
@@ -102,7 +111,9 @@ export class PlexWebhookService {
     });
 
     if (!webhookOwner) {
-      this.logger.warn(`Webhook ignored: unrecognized webhook token (${webhookToken}) from IP ${clientIp}`);
+      this.logger.warn(
+        `Webhook ignored: unrecognized webhook token (${webhookToken}) from IP ${clientIp}`,
+      );
       await recordActivity({
         data: {
           level: 'WARN',
@@ -114,7 +125,11 @@ export class PlexWebhookService {
       return { ignored: true, reason: 'INVALID_TOKEN' };
     }
 
-    return this.scrobblePipelineService.processScrobbleEvent(webhookOwner, this.normalizePlexPayload(payload), clientIp);
+    return this.scrobblePipelineService.processScrobbleEvent(
+      webhookOwner,
+      this.normalizePlexPayload(payload),
+      clientIp,
+    );
   }
 
   /**
@@ -122,16 +137,24 @@ export class PlexWebhookService {
    */
   private normalizePlexPayload(payload: any): NormalizedScrobbleEvent {
     const metadata = payload?.Metadata;
+    const isSeasonRating =
+      payload?.event === 'media.rate' && metadata?.type === 'season';
+
     return {
       source: 'PLEX',
       event: payload?.event || 'raw',
-      showTitle: metadata?.grandparentTitle || metadata?.parentTitle || metadata?.title || 'Untitled',
+      showTitle:
+        metadata?.grandparentTitle ||
+        metadata?.parentTitle ||
+        metadata?.title ||
+        'Untitled',
       librarySectionTitle: metadata?.librarySectionTitle || '',
-      episodeNumber: Number(metadata?.index || 1),
-      seasonNumber: Number(metadata?.parentIndex || 1),
+      episodeNumber: isSeasonRating ? 1 : Number(metadata?.index || 1),
+      seasonNumber:
+        Number(isSeasonRating ? metadata?.index : metadata?.parentIndex) || 1,
       viewOffsetMs: Number(metadata?.viewOffset || 0),
       durationMs: Number(metadata?.duration || 1),
-      rating: metadata?.userRating ? metadata.userRating : payload?.rating,
+      rating: metadata?.userRating ?? payload?.rating,
       accountUsername: (payload?.Account?.title || '').trim(),
       serverTitle: payload?.Server?.title,
       hasPayload: Boolean(metadata),
